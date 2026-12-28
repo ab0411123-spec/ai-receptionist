@@ -1,7 +1,6 @@
-streamlit
+streamlit>=1.41
 opencv-python
 edge-tts
 gTTS
 SpeechRecognition
-pyaudio
 google-genai
