@@ -1,6 +1,8 @@
 ﻿from __future__ import annotations
 
 import base64
+import hashlib
+import io
 import json
 import os
 import re
@@ -355,15 +357,15 @@ def speak_malayalam(text: str) -> None:
     speak_for_language(text, "ml")
 
 
-def listen_speech(input_lang: str) -> Optional[str]:
+def listen_speech(input_lang: str, audio_bytes: bytes) -> Optional[str]:
     """
-    Capture spoken input.
+    Transcribe browser-recorded audio.
     input_lang: 'en' or 'ml' — tries preferred language first, then the other.
     """
     try:
         import speech_recognition as sr
     except ImportError:
-        st.error("Install SpeechRecognition and PyAudio for voice input.")
+        st.error("Install SpeechRecognition to enable voice transcription.")
         return None
 
     rec = sr.Recognizer()
@@ -377,10 +379,8 @@ def listen_speech(input_lang: str) -> Optional[str]:
         order = ("ml-IN", "en-IN", "en-US")
 
     try:
-        with sr.Microphone() as source:
-            st.info("🎤 Listening… speak now")
-            rec.adjust_for_ambient_noise(source, duration=0.8)
-            audio = rec.listen(source, timeout=10, phrase_time_limit=12)
+        with sr.AudioFile(io.BytesIO(audio_bytes)) as source:
+            audio = rec.record(source)
 
         for code in order:
             try:
@@ -389,14 +389,11 @@ def listen_speech(input_lang: str) -> Optional[str]:
                 continue
         st.warning("Could not understand. Please try again.")
         return None
-    except sr.WaitTimeoutError:
-        st.warning("No speech heard.")
-        return None
     except sr.RequestError:
         st.error("Internet required for speech recognition.")
         return None
     except Exception as e:
-        st.error(f"Microphone error: {e}")
+        st.error(f"Audio transcription error: {e}")
         return None
 
 
@@ -1963,19 +1960,24 @@ def screen_chat() -> None:
         st.session_state.pending_speak = None
         speak_for_language(text, speak_lang)
 
-    # Spoken input (English or Malayalam)
+    # Browser-side audio capture avoids requiring a microphone on the app server.
     st.subheader("🎤 Speak")
     mic_label = (
         "Speak in Malayalam"
         if input_lang == "ml"
         else "Speak in English"
     )
-    if st.button(mic_label, type="primary", use_container_width=True):
-        heard = listen_speech(input_lang)
-        if heard:
-            answer = bot_reply(heard, purpose, input_lang)
-            append_and_speak(heard, answer, input_lang)
-            st.rerun()
+    audio = st.audio_input(mic_label, key="speech_input")
+    if audio:
+        audio_bytes = audio.getvalue()
+        audio_token = (input_lang, hashlib.sha256(audio_bytes).hexdigest())
+        if st.session_state.get("processed_speech_audio") != audio_token:
+            st.session_state.processed_speech_audio = audio_token
+            heard = listen_speech(input_lang, audio_bytes)
+            if heard:
+                answer = bot_reply(heard, purpose, input_lang)
+                append_and_speak(heard, answer, input_lang)
+                st.rerun()
 
     # Text input
     placeholder = (
